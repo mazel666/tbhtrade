@@ -1,8 +1,9 @@
 // ポップアップのエントリ: 取得→集計→描画、キャッシュ/更新制御
-import { fetchAllHistory, NotLoggedInError } from "./src/steamHistory.js";
+import { fetchHistory, NotLoggedInError, RateLimitError } from "./src/steamHistory.js";
 import { summarize } from "./src/profit.js";
 
 const CACHE_KEY = "tbhSummary";
+const TX_KEY = "tbhTransactions"; // 取得済み取引(差分取得の基準)
 
 // 小数を持たない通貨（記号で簡易判定）
 const ZERO_DECIMAL = ["¥", "円", "₩", "원"];
@@ -99,10 +100,20 @@ async function loadCache() {
   }
 }
 
-async function saveCache(summary) {
+// 保存済み取引(新しい順)を読み込む
+async function loadTransactions() {
+  try {
+    const data = await chrome.storage.local.get(TX_KEY);
+    return Array.isArray(data[TX_KEY]) ? data[TX_KEY] : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveState(transactions, summary) {
   const payload = { summary, updatedAt: Date.now() };
   try {
-    await chrome.storage.local.set({ [CACHE_KEY]: payload });
+    await chrome.storage.local.set({ [TX_KEY]: transactions, [CACHE_KEY]: payload });
   } catch {
     /* 保存失敗は致命的でない */
   }
@@ -121,12 +132,19 @@ async function refresh({ showProgress }) {
   }
 
   try {
-    const { transactions } = await fetchAllHistory({ onProgress: setProgress });
-    const summary = summarize(transactions);
-    const { updatedAt } = await saveCache(summary);
+    // 保存済み取引を基準に差分のみ取得し、新規分を先頭にマージ
+    const known = await loadTransactions();
+    const knownIds = new Set(known.map((tx) => tx.id).filter(Boolean));
+    const { transactions: fresh } = await fetchHistory({ knownIds, onProgress: setProgress });
+
+    // id 重複を除いてマージ(新しい順を維持: 新規 → 既存)
+    const merged = fresh.concat(known.filter((tx) => !fresh.some((f) => f.id && f.id === tx.id)));
+
+    const summary = summarize(merged);
+    const { updatedAt } = await saveState(merged, summary);
     renderSummary(summary, updatedAt);
   } catch (e) {
-    if (e instanceof NotLoggedInError) {
+    if (e instanceof NotLoggedInError || e instanceof RateLimitError) {
       showError(e.message);
     } else {
       console.error(e);

@@ -2,8 +2,10 @@
 import { parseAmount, TBH_APPID } from "./profit.js";
 
 const RENDER_URL = "https://steamcommunity.com/market/myhistory/render/";
-const PAGE_COUNT = 500; // 1ページあたり取得件数（実際に返る pagesize で前進するためクランプされても安全）
-const PAGE_DELAY_MS = 350; // レート制限対策のページ間ディレイ
+const PAGE_COUNT = 100; // 1ページあたり取得件数（控えめにしてレート制限を避ける）
+const PAGE_DELAY_MS = 1000; // レート制限対策のページ間ディレイ
+const MAX_RETRIES = 4; // 429/一時エラー時の最大リトライ回数
+const BASE_BACKOFF_MS = 2000; // 指数バックオフの基準値
 
 export class NotLoggedInError extends Error {
   constructor(message = "Steam にログインしていないか、履歴を取得できませんでした。") {
@@ -12,28 +14,62 @@ export class NotLoggedInError extends Error {
   }
 }
 
+export class RateLimitError extends Error {
+  constructor(message = "Steam のレート制限に達しました。しばらく待ってから再試行してください。") {
+    super(message);
+    this.name = "RateLimitError";
+  }
+}
+
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const backoff = (attempt) => BASE_BACKOFF_MS * 2 ** (attempt - 1);
 
 async function fetchPage(start, count) {
   const url = `${RENDER_URL}?query=&start=${start}&count=${count}&norender=0`;
-  const res = await fetch(url, {
-    credentials: "include",
-    headers: { Accept: "application/json, text/javascript, */*; q=0.01" },
-  });
-  if (!res.ok) {
-    throw new NotLoggedInError(`履歴の取得に失敗しました (HTTP ${res.status})。`);
+
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, {
+        credentials: "include",
+        headers: { Accept: "application/json, text/javascript, */*; q=0.01" },
+      });
+    } catch (e) {
+      // ネットワークエラーはリトライ対象
+      if (attempt < MAX_RETRIES) {
+        await delay(backoff(attempt + 1));
+        continue;
+      }
+      throw e;
+    }
+
+    // レート制限/一時的なサーバ過負荷はバックオフして再試行
+    if (res.status === 429 || res.status === 503) {
+      if (attempt < MAX_RETRIES) {
+        const retryAfter = parseInt(res.headers.get("Retry-After"), 10);
+        const wait = isFinite(retryAfter) ? retryAfter * 1000 : backoff(attempt + 1);
+        await delay(wait);
+        continue;
+      }
+      throw new RateLimitError();
+    }
+
+    if (!res.ok) {
+      throw new NotLoggedInError(`履歴の取得に失敗しました (HTTP ${res.status})。`);
+    }
+
+    let json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      // ログインページ等、JSON でない応答
+      throw new NotLoggedInError();
+    }
+    if (!json || json.success !== true) {
+      throw new NotLoggedInError();
+    }
+    return json;
   }
-  let json;
-  try {
-    json = await res.json();
-  } catch (e) {
-    // ログインページ等、JSON でない応答
-    throw new NotLoggedInError();
-  }
-  if (!json || json.success !== true) {
-    throw new NotLoggedInError();
-  }
-  return json;
 }
 
 // hover バインドから container要素id -> appid のマップを作る
@@ -54,6 +90,7 @@ function buildAppidMap(json) {
 
 /**
  * 1ページ分の results_html をパースし、TBH の売買取引を抽出する。
+ * 各取引には行の安定 id（差分取得の重複判定に使用）を付与する。
  * 戻り値: { transactions: [...], rowCount: number }
  */
 export function parsePage(json) {
@@ -86,23 +123,25 @@ export function parsePage(json) {
     if (!parsed || parsed.value <= 0) continue;
 
     const name = (row.querySelector(".market_listing_item_name")?.textContent || "").trim();
-    transactions.push({ type, amount: parsed.value, currency: parsed.currency, name });
+    transactions.push({ id: row.id, type, amount: parsed.value, currency: parsed.currency, name });
   }
 
   return { transactions, rowCount: rows.length };
 }
 
 /**
- * 全履歴をページングで取得し、TBH の売買取引を集約する。
+ * 履歴をページングで取得し、TBH の売買取引を抽出する。
+ * knownIds に含まれる取引 id に到達した時点で停止する（差分取得）。
+ * 履歴は新しい順に返るため、既知の取引に当たれば以降はすべて保存済み。
+ * knownIds が空なら全件取得。
  * onProgress(loaded, total) で進捗通知。
- * 戻り値: { transactions: [...], totalRows: number }
+ * 戻り値: { transactions: [...](新しい順, 新規分のみ), totalRows: number }
  */
-export async function fetchAllHistory({ onProgress } = {}) {
+export async function fetchHistory({ knownIds = new Set(), onProgress } = {}) {
   let start = 0;
   let totalRows = 0;
   const transactions = [];
 
-  // 最初のページで total_count を把握
   // 安全のため最大ページ数に上限を設ける(無限ループ防止)
   const MAX_PAGES = 1000;
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -110,7 +149,16 @@ export async function fetchAllHistory({ onProgress } = {}) {
     totalRows = json.total_count || 0;
 
     const { transactions: txs, rowCount } = parsePage(json);
-    transactions.push(...txs);
+
+    // 既知の取引に到達したら、その行以降(=より古い)は保存済みなので打ち切る
+    let reachedKnown = false;
+    for (const tx of txs) {
+      if (tx.id && knownIds.has(tx.id)) {
+        reachedKnown = true;
+        break;
+      }
+      transactions.push(tx);
+    }
 
     // 実際に返ってきた件数で前進(count がクランプされても取りこぼさない)
     const advanced = json.pagesize > 0 ? json.pagesize : rowCount;
@@ -120,6 +168,7 @@ export async function fetchAllHistory({ onProgress } = {}) {
       onProgress(Math.min(start, totalRows), totalRows);
     }
 
+    if (reachedKnown) break;
     if (advanced <= 0) break;
     if (start >= totalRows) break;
     await delay(PAGE_DELAY_MS);
