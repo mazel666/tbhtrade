@@ -1,0 +1,173 @@
+:root {
+  --bg: #1b2838;
+  --panel: #2a3f5a;
+  --panel-2: #32445c;
+  --text: #c7d5e0;
+  --muted: #8f98a0;
+  --accent: #66c0f4;
+  --pos: #6dcf6d;
+  --neg: #e06a6a;
+  --border: #3a536e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 320px;
+  margin: 0;
+  font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.title {
+  font-size: 14px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.refresh-btn {
+  background: var(--accent);
+  color: #0b1722;
+  border: none;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.refresh-btn:hover {
+  filter: brightness(1.1);
+}
+.refresh-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.progress {
+  padding: 12px;
+}
+.progress-bar {
+  height: 6px;
+  background: var(--panel-2);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.progress-text {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.error,
+.empty {
+  padding: 16px 12px;
+  text-align: center;
+}
+.error-text,
+#error p {
+  color: var(--neg);
+  margin: 0 0 10px;
+}
+.error a {
+  color: var(--accent);
+}
+
+.summary {
+  padding: 12px;
+}
+
+.net-profit {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.net-profit-label {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.net-profit-value {
+  font-size: 26px;
+  font-weight: 700;
+}
+.net-profit-value.pos {
+  color: var(--pos);
+}
+.net-profit-value.neg {
+  color: var(--neg);
+}
+
+.breakdown {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.row:last-child {
+  border-bottom: none;
+}
+.row .label {
+  color: var(--muted);
+}
+.row .value {
+  font-weight: 600;
+}
+.row.sub .value {
+  font-weight: 400;
+  color: var(--text);
+}
+.value.pos {
+  color: var(--pos);
+}
+.value.neg {
+  color: var(--neg);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 10px 2px 0;
+}
+
+.footer {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.updated-at {
+  color: var(--muted);
+  font-size: 11px;
+}

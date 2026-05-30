@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TBH 売買収支</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <h1 class="title">TBH 売買収支</h1>
+      <button id="refresh" class="refresh-btn" title="最新の履歴を取得">更新</button>
+    </header>
+
+    <!-- 進捗 -->
+    <div id="progress" class="progress hidden">
+      <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+      <div id="progress-text" class="progress-text">取得中…</div>
+    </div>
+
+    <!-- エラー / 未ログイン -->
+    <div id="error" class="error hidden">
+      <p id="error-text"></p>
+      <a id="open-steam" href="https://steamcommunity.com/market/myhistory" target="_blank" rel="noreferrer"
+        >Steam マーケット履歴を開く</a
+      >
+    </div>
+
+    <!-- 空状態 -->
+    <div id="empty" class="empty hidden">
+      <p>TBH (Task Bar Hero) の売買取引が見つかりませんでした。</p>
+    </div>
+
+    <!-- 収支サマリ -->
+    <main id="summary" class="summary hidden">
+      <section class="net-profit">
+        <div class="net-profit-label">収支（ネット推定）</div>
+        <div id="net-profit-value" class="net-profit-value">—</div>
+      </section>
+
+      <section class="breakdown">
+        <div class="row">
+          <span class="label">購入合計</span>
+          <span id="buy-total" class="value">—</span>
+        </div>
+        <div class="row">
+          <span class="label">売却合計（グロス）</span>
+          <span id="sell-gross" class="value">—</span>
+        </div>
+        <div class="row">
+          <span class="label">売却合計（ネット推定）</span>
+          <span id="sell-net" class="value">—</span>
+        </div>
+        <div class="row">
+          <span class="label">収支（グロス基準）</span>
+          <span id="gross-profit" class="value">—</span>
+        </div>
+        <div class="row sub">
+          <span class="label">買い / 売り 件数</span>
+          <span id="counts" class="value">—</span>
+        </div>
+      </section>
+
+      <p class="note">
+        ネット額は Steam 手数料 約15% を差し引いた推定値です（履歴に正確な受取額が無いため）。
+      </p>
+    </main>
+
+    <footer class="footer">
+      <span id="updated-at" class="updated-at"></span>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
