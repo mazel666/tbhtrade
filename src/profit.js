@@ -1,10 +1,7 @@
-// 通貨文字列のパース・手数料(グロス)推定・収支集計
-
-// Steam マーケット手数料の概算係数。売り手受取額(ネット) × FEE_MULTIPLIER ≒ 買い手支払額(グロス)。
-// Steam 10% + パブリッシャー 5% を想定（実際は丸め・最低控除があるため推定値）。
+// 通貨文字列のパース・収支集計
+//
 // マーケット履歴は売り＝売り手の実受取(ネット)、買い＝実支出(手数料込み)を表示するため、
-// ネット収支は実額で確定し、グロス(買い手支払額)のみ本係数で概算する。
-export const FEE_MULTIPLIER = 1.15;
+// 表示額をそのまま使えば収支は実額で確定する（手数料の推定は不要）。
 
 // TBH: Task Bar Hero の Steam appid
 export const TBH_APPID = 3678970;
@@ -68,20 +65,11 @@ export function parseAmount(str) {
 }
 
 /**
- * 売り手のネット受取額から買い手の支払額(グロス)を推定する（概算）。
- */
-export function estimateGross(net) {
-  if (!isFinite(net) || net <= 0) return 0;
-  return Math.round(net * FEE_MULTIPLIER * 100) / 100;
-}
-
-/**
  * 取引配列を集計する。
  * transactions: [{ type: "buy"|"sell", amount: number, currency: string, name?: string }]
  */
 export function summarize(transactions) {
   let buyTotal = 0;
-  let sellGross = 0;
   let sellNet = 0;
   let buyCount = 0;
   let sellCount = 0;
@@ -94,26 +82,22 @@ export function summarize(transactions) {
       buyTotal += tx.amount;
       buyCount += 1;
     } else if (tx.type === "sell") {
-      // 売り: 表示額は売り手の実受取(ネット)。グロス(買い手支払額)は推定
+      // 売り: 表示額は売り手の実受取(ネット)
       sellNet += tx.amount;
-      sellGross += estimateGross(tx.amount);
       sellCount += 1;
     }
   }
 
   const round2 = (n) => Math.round(n * 100) / 100;
   buyTotal = round2(buyTotal);
-  sellGross = round2(sellGross);
   sellNet = round2(sellNet);
 
   return {
     currency,
     buyTotal,
-    sellGross,
     sellNet,
     buyCount,
     sellCount,
     netProfit: round2(sellNet - buyTotal),
-    grossProfit: round2(sellGross - buyTotal),
   };
 }

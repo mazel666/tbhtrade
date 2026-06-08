@@ -20,9 +20,7 @@ const els = {
   summary: $("summary"),
   netProfit: $("net-profit-value"),
   buyTotal: $("buy-total"),
-  sellGross: $("sell-gross"),
   sellNet: $("sell-net"),
-  grossProfit: $("gross-profit"),
   counts: $("counts"),
   note: document.querySelector(".note"),
   updatedAt: $("updated-at"),
@@ -70,11 +68,7 @@ function renderSummary(summary, updatedAt) {
   applyProfitClass(els.netProfit, summary.netProfit);
 
   els.buyTotal.textContent = formatMoney(summary.buyTotal, cur);
-  els.sellGross.textContent = formatMoney(summary.sellGross, cur);
   els.sellNet.textContent = formatMoney(summary.sellNet, cur);
-
-  els.grossProfit.textContent = formatMoney(summary.grossProfit, cur, { signed: true });
-  applyProfitClass(els.grossProfit, summary.grossProfit);
 
   els.counts.textContent = `${summary.buyCount} / ${summary.sellCount}`;
 
