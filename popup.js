@@ -16,6 +16,9 @@ const ZERO_DECIMAL = ["¥", "円", "₩", "원"];
 const $ = (id) => document.getElementById(id);
 const els = {
   refresh: $("refresh"),
+  openMarket: $("open-market"),
+  openInventory: $("open-inventory"),
+  openGameMarket: $("open-game-market"),
   progress: $("progress"),
   progressFill: $("progress-fill"),
   progressText: $("progress-text"),
@@ -268,7 +271,27 @@ async function init() {
   }
 }
 
+// ログイン中ユーザー自身の Steam ID が不明でも "/my/" が自分のプロフィールへ解決してくれる
+function inventoryUrl(appid) {
+  return `https://steamcommunity.com/my/inventory/#${appid}`;
+}
+
+function gameMarketUrl(appid) {
+  return `https://steamcommunity.com/market/search?appid=${appid}`;
+}
+
 els.refresh.addEventListener("click", () => refresh({ showProgress: true }));
 els.gameSelect.addEventListener("change", () => selectGame(Number(els.gameSelect.value)));
+els.openMarket.addEventListener("click", () => {
+  chrome.tabs.create({ url: "https://steamcommunity.com/market/" });
+});
+els.openInventory.addEventListener("click", () => {
+  if (selectedAppid == null) return;
+  chrome.tabs.create({ url: inventoryUrl(selectedAppid) });
+});
+els.openGameMarket.addEventListener("click", () => {
+  if (selectedAppid == null) return;
+  chrome.tabs.create({ url: gameMarketUrl(selectedAppid) });
+});
 // module スクリプトは defer 実行され DOM 解析後に走るため直接初期化
 init();

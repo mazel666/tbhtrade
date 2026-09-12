@@ -42,6 +42,12 @@ body {
   font-weight: 600;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .refresh-btn {
   background: var(--accent);
   color: #0b1722;
@@ -58,6 +64,41 @@ body {
 .refresh-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.icon-btn {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: var(--panel-2);
+}
+
+.game-links {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.link-btn {
+  flex: 1;
+  background: var(--panel-2);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-btn:hover {
+  background: var(--panel);
+  filter: brightness(1.15);
 }
 
 .progress {

@@ -9,7 +9,10 @@
   <body>
     <header class="header">
       <h1 class="title">Steam 売買収支</h1>
-      <button id="refresh" class="refresh-btn" title="最新の履歴を取得">更新</button>
+      <div class="header-actions">
+        <button id="open-market" class="icon-btn" title="Steam コミュニティマーケットを開く">🛒</button>
+        <button id="refresh" class="refresh-btn" title="最新の履歴を取得">更新</button>
+      </div>
     </header>
 
     <!-- 進捗 -->
@@ -37,6 +40,10 @@
     <!-- 選択中ゲームの収支 -->
     <main id="game-detail" class="game-detail hidden">
       <h2 id="detail-name" class="game-name">—</h2>
+      <section class="game-links">
+        <button id="open-inventory" class="link-btn">インベントリを開く</button>
+        <button id="open-game-market" class="link-btn">マーケットで見る</button>
+      </section>
       <section class="net-profit">
         <div class="net-profit-label">収支（実額）</div>
         <div id="net-profit-value" class="net-profit-value">—</div>
