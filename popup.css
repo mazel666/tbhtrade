@@ -96,8 +96,36 @@ body {
   color: var(--accent);
 }
 
-.summary {
+.game-select {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 12px 12px 0;
+  padding: 8px 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+.game-select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.game-select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.game-detail {
   padding: 12px;
+}
+
+.game-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 8px;
 }
 
 .net-profit {
@@ -160,7 +188,8 @@ body {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
-  margin: 10px 2px 0;
+  margin: 0;
+  padding: 0 12px 10px;
 }
 
 .footer {

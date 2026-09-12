@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TBH 売買収支</title>
+    <title>Steam 売買収支</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header class="header">
-      <h1 class="title">TBH 売買収支</h1>
+      <h1 class="title">Steam 売買収支</h1>
       <button id="refresh" class="refresh-btn" title="最新の履歴を取得">更新</button>
     </header>
 
@@ -28,16 +28,19 @@
 
     <!-- 空状態 -->
     <div id="empty" class="empty hidden">
-      <p>TBH (Task Bar Hero) の売買取引が見つかりませんでした。</p>
+      <p>Steam マーケットでの売買取引が見つかりませんでした。</p>
     </div>
 
-    <!-- 収支サマリ -->
-    <main id="summary" class="summary hidden">
+    <!-- ゲーム選択セレクトボックス(履歴から取引のあった全ゲームを自動集約) -->
+    <select id="game-select" class="game-select hidden"></select>
+
+    <!-- 選択中ゲームの収支 -->
+    <main id="game-detail" class="game-detail hidden">
+      <h2 id="detail-name" class="game-name">—</h2>
       <section class="net-profit">
         <div class="net-profit-label">収支（実額）</div>
         <div id="net-profit-value" class="net-profit-value">—</div>
       </section>
-
       <section class="breakdown">
         <div class="row">
           <span class="label">購入合計（手数料込み）</span>
@@ -52,11 +55,10 @@
           <span id="counts" class="value">—</span>
         </div>
       </section>
-
-      <p class="note">
-        収支は履歴の売却＝実受取・購入＝実支出から算出した実額です（Steam 手数料は売却の実受取に反映済み）。
-      </p>
     </main>
+    <p id="calc-note" class="note hidden">
+      収支は履歴の売却＝実受取・購入＝実支出から算出した実額です（Steam 手数料は売却の実受取に反映済み）。
+    </p>
 
     <footer class="footer">
       <span id="updated-at" class="updated-at"></span>

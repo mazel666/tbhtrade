@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "TBH 売買収支 (Task Bar Hero)",
-  "version": "0.1.0",
-  "description": "Steam マーケット履歴から TBH: Task Bar Hero (appid 3678970) の売買を抽出し、収支を表示します。",
+  "name": "Steam 売買収支トラッカー",
+  "version": "0.2.0",
+  "description": "Steam マーケット履歴から取引のあった全ゲーム(TBH: Task Bar Hero、War of Genesis: Idle Loot など)を自動集計し、ゲームごとの収支を表示します。",
   "permissions": ["storage"],
-  "host_permissions": ["https://steamcommunity.com/*"],
+  "host_permissions": ["https://steamcommunity.com/*", "https://store.steampowered.com/*"],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "TBH 売買収支",
+    "default_title": "Steam 売買収支",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

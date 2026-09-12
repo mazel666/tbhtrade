@@ -1,9 +1,14 @@
-// ポップアップのエントリ: 取得→集計→描画、キャッシュ/更新制御
+// ポップアップのエントリ: 取得→ゲーム別集計→描画、キャッシュ/更新制御
 import { fetchHistory, NotLoggedInError, RateLimitError } from "./src/steamHistory.js";
-import { summarize } from "./src/profit.js";
+import { summarize, groupByAppid } from "./src/profit.js";
+import { resolveAppNames } from "./src/appInfo.js";
 
-const CACHE_KEY = "tbhSummary";
-const TX_KEY = "tbhTransactions"; // 取得済み取引(差分取得の基準)
+const TX_KEY = "marketTransactions"; // 取得済み取引(差分取得の基準、全ゲーム分)
+const LEGACY_TX_KEY = "tbhTransactions"; // 旧バージョン(TBH専用)の保存キー(移行用)
+const LEGACY_TBH_APPID = 3678970; // 旧バージョンが唯一対象にしていたappid(移行時のタグ付け用)
+const SCANNED_KEY = "marketHistoryFullyScanned"; // 全ゲームを対象にした全件走査が完了したか
+const META_KEY = "marketMeta"; // { updatedAt }
+const SELECTED_KEY = "selectedAppid"; // セレクトボックスで最後に選択したゲーム
 
 // 小数を持たない通貨（記号で簡易判定）
 const ZERO_DECIMAL = ["¥", "円", "₩", "원"];
@@ -17,14 +22,20 @@ const els = {
   error: $("error"),
   errorText: $("error-text"),
   empty: $("empty"),
-  summary: $("summary"),
+  gameSelect: $("game-select"),
+  gameDetail: $("game-detail"),
+  detailName: $("detail-name"),
   netProfit: $("net-profit-value"),
   buyTotal: $("buy-total"),
   sellNet: $("sell-net"),
   counts: $("counts"),
-  note: document.querySelector(".note"),
+  calcNote: $("calc-note"),
   updatedAt: $("updated-at"),
 };
+// 現在表示中のデータ(選択切替時に再取得せずここから再描画する)
+let currentGrouped = new Map();
+let currentNames = {};
+let selectedAppid = null;
 
 function formatMoney(value, currency, { signed = false } = {}) {
   const zeroDec = ZERO_DECIMAL.some((c) => (currency || "").includes(c));
@@ -42,7 +53,9 @@ function show(state) {
   els.progress.classList.toggle("hidden", state !== "progress");
   els.error.classList.toggle("hidden", state !== "error");
   els.empty.classList.toggle("hidden", state !== "empty");
-  els.summary.classList.toggle("hidden", state !== "summary");
+  els.gameSelect.classList.toggle("hidden", state !== "summary");
+  els.gameDetail.classList.toggle("hidden", state !== "summary");
+  els.calcNote.classList.toggle("hidden", state !== "summary");
 }
 
 function setProgress(loaded, total) {
@@ -57,20 +70,67 @@ function applyProfitClass(el, value) {
   else if (value < 0) el.classList.add("neg");
 }
 
-function renderSummary(summary, updatedAt) {
-  const cur = summary.currency;
-  if (summary.buyCount === 0 && summary.sellCount === 0) {
+function gameLabel(appid) {
+  return currentNames[appid] || `App ${appid}`;
+}
+
+// 選択中ゲームの詳細(収支/内訳)を描画する
+function renderDetail(appid) {
+  const txs = currentGrouped.get(appid) || [];
+  const summary = summarize(txs);
+
+  els.detailName.textContent = gameLabel(appid);
+  els.netProfit.textContent = formatMoney(summary.netProfit, summary.currency, { signed: true });
+  applyProfitClass(els.netProfit, summary.netProfit);
+  els.buyTotal.textContent = formatMoney(summary.buyTotal, summary.currency);
+  els.sellNet.textContent = formatMoney(summary.sellNet, summary.currency);
+  els.counts.textContent = `${summary.buyCount} / ${summary.sellCount}`;
+}
+
+function selectGame(appid) {
+  selectedAppid = appid;
+  renderDetail(appid);
+  chrome.storage.local.set({ [SELECTED_KEY]: appid }).catch(() => {
+    /* 保存失敗は致命的でない */
+  });
+}
+
+function optionLabel(appid) {
+  const summary = summarize(currentGrouped.get(appid));
+  const net = formatMoney(summary.netProfit, summary.currency, { signed: true });
+  return `${gameLabel(appid)}  ${net}`;
+}
+
+// ゲーム選択セレクトボックスを描画する(appids: 取引件数の多い順)
+function renderGameSelect(appids) {
+  els.gameSelect.innerHTML = "";
+  for (const appid of appids) {
+    const option = document.createElement("option");
+    option.value = String(appid);
+    option.textContent = optionLabel(appid);
+    els.gameSelect.appendChild(option);
+  }
+  els.gameSelect.value = String(selectedAppid);
+}
+
+// 取引のあった全ゲームを描画し、裏でゲーム名を解決して差し替える
+async function renderGames(transactions, updatedAt) {
+  if (transactions.length === 0) {
     show("empty");
     return;
   }
 
-  els.netProfit.textContent = formatMoney(summary.netProfit, cur, { signed: true });
-  applyProfitClass(els.netProfit, summary.netProfit);
+  currentGrouped = groupByAppid(transactions);
+  // 取引件数が多い順(最も活発なゲームを上に)
+  const appids = [...currentGrouped.keys()].sort((a, b) => currentGrouped.get(b).length - currentGrouped.get(a).length);
 
-  els.buyTotal.textContent = formatMoney(summary.buyTotal, cur);
-  els.sellNet.textContent = formatMoney(summary.sellNet, cur);
+  // 前回選択していたゲームが今回も存在すればそれを維持、なければ先頭を選択
+  if (!appids.includes(selectedAppid)) {
+    selectedAppid = appids[0];
+  }
 
-  els.counts.textContent = `${summary.buyCount} / ${summary.sellCount}`;
+  renderGameSelect(appids);
+  renderDetail(selectedAppid);
 
   if (updatedAt) {
     const d = new Date(updatedAt);
@@ -78,6 +138,14 @@ function renderSummary(summary, updatedAt) {
   }
 
   show("summary");
+
+  try {
+    currentNames = await resolveAppNames(appids);
+    renderGameSelect(appids);
+    renderDetail(selectedAppid);
+  } catch {
+    /* 名前解決の失敗は致命的でない(App <appid> のまま表示) */
+  }
 }
 
 function showError(message) {
@@ -85,33 +153,60 @@ function showError(message) {
   show("error");
 }
 
-async function loadCache() {
+async function loadMeta() {
   try {
-    const data = await chrome.storage.local.get(CACHE_KEY);
-    return data[CACHE_KEY] || null;
+    const data = await chrome.storage.local.get(META_KEY);
+    return data[META_KEY] || null;
   } catch {
     return null;
   }
 }
 
-// 保存済み取引(新しい順)を読み込む
-async function loadTransactions() {
+async function loadScanned() {
   try {
-    const data = await chrome.storage.local.get(TX_KEY);
-    return Array.isArray(data[TX_KEY]) ? data[TX_KEY] : [];
+    const data = await chrome.storage.local.get(SCANNED_KEY);
+    return !!data[SCANNED_KEY];
   } catch {
-    return [];
+    return false;
   }
 }
 
-async function saveState(transactions, summary) {
-  const payload = { summary, updatedAt: Date.now() };
+async function loadSelected() {
   try {
-    await chrome.storage.local.set({ [TX_KEY]: transactions, [CACHE_KEY]: payload });
+    const data = await chrome.storage.local.get(SELECTED_KEY);
+    return typeof data[SELECTED_KEY] === "number" ? data[SELECTED_KEY] : null;
+  } catch {
+    return null;
+  }
+}
+
+// 保存済み取引(新しい順)を読み込む。旧バージョン(TBH専用)のデータがあれば新形式に移行する。
+async function loadTransactions() {
+  try {
+    const data = await chrome.storage.local.get([TX_KEY, LEGACY_TX_KEY]);
+    if (Array.isArray(data[TX_KEY])) return data[TX_KEY];
+
+    if (Array.isArray(data[LEGACY_TX_KEY])) {
+      // 旧バージョンはTBHのみを抽出していたため、appidを補って引き継ぐ
+      const migrated = data[LEGACY_TX_KEY].map((tx) => ({ ...tx, appid: LEGACY_TBH_APPID }));
+      await chrome.storage.local.set({ [TX_KEY]: migrated });
+      await chrome.storage.local.remove(LEGACY_TX_KEY);
+      return migrated;
+    }
+  } catch {
+    /* 読み込み失敗時は空扱い */
+  }
+  return [];
+}
+
+async function saveState(transactions, scanned) {
+  const meta = { updatedAt: Date.now() };
+  try {
+    await chrome.storage.local.set({ [TX_KEY]: transactions, [META_KEY]: meta, [SCANNED_KEY]: scanned });
   } catch {
     /* 保存失敗は致命的でない */
   }
-  return payload;
+  return meta;
 }
 
 let isFetching = false;
@@ -126,17 +221,21 @@ async function refresh({ showProgress }) {
   }
 
   try {
-    // 保存済み取引を基準に差分のみ取得し、新規分を先頭にマージ
     const known = await loadTransactions();
-    const knownIds = new Set(known.map((tx) => tx.id).filter(Boolean));
+    const scanned = await loadScanned();
+
+    // 未走査(初回、または旧バージョンからの移行直後で他ゲーム分が未取得)なら
+    // knownIds を空にして全件取得し、取りこぼしを防ぐ
+    const knownIds = scanned ? new Set(known.map((tx) => tx.id).filter(Boolean)) : new Set();
     const { transactions: fresh } = await fetchHistory({ knownIds, onProgress: setProgress });
 
-    // id 重複を除いてマージ(新しい順を維持: 新規 → 既存)
-    const merged = fresh.concat(known.filter((tx) => !fresh.some((f) => f.id && f.id === tx.id)));
+    // 全件走査時は fresh が全ゲーム分の完全なデータなのでそのまま採用
+    const merged = scanned
+      ? fresh.concat(known.filter((tx) => !fresh.some((f) => f.id && f.id === tx.id)))
+      : fresh;
 
-    const summary = summarize(merged);
-    const { updatedAt } = await saveState(merged, summary);
-    renderSummary(summary, updatedAt);
+    const { updatedAt } = await saveState(merged, true);
+    await renderGames(merged, updatedAt);
   } catch (e) {
     if (e instanceof NotLoggedInError || e instanceof RateLimitError) {
       showError(e.message);
@@ -151,16 +250,25 @@ async function refresh({ showProgress }) {
 }
 
 async function init() {
-  const cached = await loadCache();
-  if (cached && cached.summary) {
+  const [cachedTx, meta, scanned, selected] = await Promise.all([
+    loadTransactions(),
+    loadMeta(),
+    loadScanned(),
+    loadSelected(),
+  ]);
+  selectedAppid = selected;
+
+  if (cachedTx.length > 0) {
     // キャッシュを即時表示し、裏で最新を取得
-    renderSummary(cached.summary, cached.updatedAt);
-    refresh({ showProgress: false });
+    await renderGames(cachedTx, meta?.updatedAt);
+    // 未走査(旧バージョンからの移行直後等)は全件取得になり時間がかかるため進捗を表示する
+    refresh({ showProgress: !scanned });
   } else {
     refresh({ showProgress: true });
   }
 }
 
 els.refresh.addEventListener("click", () => refresh({ showProgress: true }));
+els.gameSelect.addEventListener("change", () => selectGame(Number(els.gameSelect.value)));
 // module スクリプトは defer 実行され DOM 解析後に走るため直接初期化
 init();

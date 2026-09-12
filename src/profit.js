@@ -3,9 +3,6 @@
 // マーケット履歴は売り＝売り手の実受取(ネット)、買い＝実支出(手数料込み)を表示するため、
 // 表示額をそのまま使えば収支は実額で確定する（手数料の推定は不要）。
 
-// TBH: Task Bar Hero の Steam appid
-export const TBH_APPID = 3678970;
-
 /**
  * ローカライズされた通貨文字列から数値と通貨記号を抽出する。
  * 例: "¥ 123" -> { value: 123, currency: "¥" }
@@ -62,6 +59,20 @@ export function parseAmount(str) {
   const value = parseFloat(normalized);
   if (!isFinite(value)) return null;
   return { value, currency };
+}
+
+/**
+ * 取引配列を appid ごとにグループ分けする。
+ * transactions: [{ appid: number, ... }]
+ * 戻り値: Map<appid, transactions[]>
+ */
+export function groupByAppid(transactions) {
+  const map = new Map();
+  for (const tx of transactions) {
+    if (!map.has(tx.appid)) map.set(tx.appid, []);
+    map.get(tx.appid).push(tx);
+  }
+  return map;
 }
 
 /**

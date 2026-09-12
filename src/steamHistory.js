@@ -1,5 +1,5 @@
 // Steam マーケット履歴(render API)の取得と results_html のパース
-import { parseAmount, TBH_APPID } from "./profit.js";
+import { parseAmount } from "./profit.js";
 
 const RENDER_URL = "https://steamcommunity.com/market/myhistory/render/";
 const PAGE_COUNT = 100; // 1ページあたり取得件数（控えめにしてレート制限を避ける）
@@ -89,8 +89,8 @@ function buildAppidMap(json) {
 }
 
 /**
- * 1ページ分の results_html をパースし、TBH の売買取引を抽出する。
- * 各取引には行の安定 id（差分取得の重複判定に使用）を付与する。
+ * 1ページ分の results_html をパースし、売買取引をゲーム(appid)を問わず抽出する。
+ * 各取引には行の安定 id（差分取得の重複判定に使用）と appid（ゲーム別集計に使用）を付与する。
  * 戻り値: { transactions: [...], rowCount: number }
  */
 export function parsePage(json) {
@@ -100,7 +100,7 @@ export function parsePage(json) {
   const transactions = [];
 
   for (const row of rows) {
-    // この行のアイテムの appid を特定
+    // この行のアイテムの appid を特定(特定できない行はゲーム別集計ができないため除外)
     let appid = null;
     const imgEl = row.querySelector('[id$="_image"]');
     if (imgEl && appidMap.has(imgEl.id)) {
@@ -108,7 +108,7 @@ export function parsePage(json) {
     } else if (row.id && appidMap.has(`${row.id}_image`)) {
       appid = appidMap.get(`${row.id}_image`);
     }
-    if (appid !== TBH_APPID) continue;
+    if (appid == null) continue;
 
     // 取得(+)=購入 / 放出(-)=売却。空(リスティング/キャンセル等)は除外
     const glText = (row.querySelector(".market_listing_gainorloss")?.textContent || "").trim();
@@ -123,14 +123,14 @@ export function parsePage(json) {
     if (!parsed || parsed.value <= 0) continue;
 
     const name = (row.querySelector(".market_listing_item_name")?.textContent || "").trim();
-    transactions.push({ id: row.id, type, amount: parsed.value, currency: parsed.currency, name });
+    transactions.push({ id: row.id, appid, type, amount: parsed.value, currency: parsed.currency, name });
   }
 
   return { transactions, rowCount: rows.length };
 }
 
 /**
- * 履歴をページングで取得し、TBH の売買取引を抽出する。
+ * 履歴をページングで取得し、ゲームを問わず売買取引を抽出する。
  * knownIds に含まれる取引 id に到達した時点で停止する（差分取得）。
  * 履歴は新しい順に返るため、既知の取引に当たれば以降はすべて保存済み。
  * knownIds が空なら全件取得。
