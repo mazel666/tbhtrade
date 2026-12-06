@@ -6,9 +6,13 @@ import { resolveAppNames } from "./src/appInfo.js";
 const TX_KEY = "marketTransactions"; // 取得済み取引(差分取得の基準、全ゲーム分)
 const LEGACY_TX_KEY = "tbhTransactions"; // 旧バージョン(TBH専用)の保存キー(移行用)
 const LEGACY_TBH_APPID = 3678970; // 旧バージョンが唯一対象にしていたappid(移行時のタグ付け用)
-const SCANNED_KEY = "marketHistoryFullyScanned"; // 全ゲームを対象にした全件走査が完了したか
+// 全ゲームを対象にした全件走査が完了したか。
+// v2: 履歴APIの移行(myhistory/render → market/actions)で取引IDの形式が変わったため、
+// 旧IDの保存データと二重計上しないよう、新形式で全件取得し直す。
+const SCANNED_KEY = "marketHistoryFullyScanned_v2";
 const META_KEY = "marketMeta"; // { updatedAt }
 const SELECTED_KEY = "selectedAppid"; // セレクトボックスで最後に選択したゲーム
+const AUTO_REFRESH_MIN_INTERVAL_MS = 5 * 60 * 1000; // ポップアップを開いた時の自動更新の最小間隔(5分)
 
 // 小数を持たない通貨（記号で簡易判定）
 const ZERO_DECIMAL = ["¥", "円", "₩", "원"];
@@ -264,6 +268,9 @@ async function init() {
   if (cachedTx.length > 0) {
     // キャッシュを即時表示し、裏で最新を取得
     await renderGames(cachedTx, meta?.updatedAt);
+    // 走査済みで直近に更新していれば、自動更新はスキップしてリクエストを節約する(手動「更新」は常に実行可能)
+    const fresh = scanned && meta?.updatedAt && Date.now() - meta.updatedAt < AUTO_REFRESH_MIN_INTERVAL_MS;
+    if (fresh) return;
     // 未走査(旧バージョンからの移行直後等)は全件取得になり時間がかかるため進捗を表示する
     refresh({ showProgress: !scanned });
   } else {
