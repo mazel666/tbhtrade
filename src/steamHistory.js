@@ -2,11 +2,11 @@
 //
 // 旧 `market/myhistory/render/` は廃止(404)され、履歴ページは `/market/history` に移行した。
 // 新ページは `/market/actions?q=QueryMyHistory&qp=[start,count]` から JSON を取得する。
-// 受け付ける組み合わせは限定的で、先頭ページは [0,50]、以降は [start,25] (start=50,75,…) のみ有効。
-// それ以外(例: [0,25] や [50,100])は HTTP 400 になる。
+// 応答は { data: { eResult, rgItems, cTotal } }（2026-12-04 時点では { rgEvents, bMore } だったため両方に対応）。
+// ページングの制約(2026-12-06 時点で確認): count は 50 か 100 のみ、start は count の倍数(ページ境界)のみ有効。
+// それ以外(例: [0,25] や [50,100] や [1423,50])は HTTP 400 になる。この仕様は Steam 側で変わりうる。
 const ACTIONS_URL = "https://steamcommunity.com/market/actions";
-const FIRST_PAGE_COUNT = 50; // 先頭ページ(start=0)の件数
-const NEXT_PAGE_COUNT = 25; // 2ページ目以降の件数
+const PAGE_COUNTS = [100, 50]; // 優先は100件。400で拒否されたら50件へフォールバック
 const PAGE_DELAY_MS = 1000; // レート制限対策のページ間ディレイ
 const MAX_RETRIES = 4; // 429/一時エラー時の最大リトライ回数
 const BASE_BACKOFF_MS = 2000; // 指数バックオフの基準値
@@ -35,6 +35,21 @@ export class RateLimitError extends Error {
     super(message);
     this.name = "RateLimitError";
   }
+}
+
+// ページングのパラメータ(start/count)が Steam に拒否された(HTTP 400)ことを示す
+class PagingRejectedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PagingRejectedError";
+  }
+}
+
+// 応答からイベント配列を取り出す(新: rgItems / 旧: rgEvents)
+function eventsOf(data) {
+  if (data && Array.isArray(data.rgItems)) return data.rgItems;
+  if (data && Array.isArray(data.rgEvents)) return data.rgEvents;
+  return null;
 }
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,9 +103,14 @@ async function fetchPage(start, count) {
     }
 
     const data = json && json.data;
-    if (!res.ok || !data || data.eResult !== 1 || !Array.isArray(data.rgEvents)) {
-      const er = data && data.eResult != null ? `, eResult ${data.eResult}` : "";
-      throw new NotLoggedInError(`履歴の取得に失敗しました (HTTP ${res.status}${er})。`);
+    const er = data && data.eResult != null ? `, eResult ${data.eResult}` : "";
+    if (res.status === 400) {
+      throw new PagingRejectedError(`履歴の取得に失敗しました (HTTP 400${er}, start=${start}, count=${count})。`);
+    }
+    if (!res.ok || !data || data.eResult !== 1 || !eventsOf(data)) {
+      // 応答の形が想定外のときは、原因調査のためキー名も添える
+      const keys = data ? `, keys: ${Object.keys(data).join("/")}` : "";
+      throw new NotLoggedInError(`履歴の取得に失敗しました (HTTP ${res.status}${er}${keys})。`);
     }
     return data;
   }
@@ -105,7 +125,7 @@ async function fetchPage(start, count) {
  * 戻り値: { transactions: [...], rowCount: number }
  */
 export function parsePage(data) {
-  const events = Array.isArray(data && data.rgEvents) ? data.rgEvents : [];
+  const events = eventsOf(data) || [];
   const transactions = [];
 
   for (const ev of events) {
@@ -148,18 +168,32 @@ export function parsePage(data) {
  * knownIds に含まれる取引 id に到達した時点で停止する（差分取得）。
  * 履歴は新しい順に返るため、既知の取引に当たれば以降はすべて保存済み。
  * knownIds が空なら全件取得。
- * onProgress(loaded, total) で進捗通知（新 API は総件数を返さないため total は 0）。
+ * onProgress(loaded, total) で進捗通知（total は応答の cTotal。無ければ 0）。
  * 戻り値: { transactions: [...](新しい順, 新規分のみ), totalRows: number }
  */
 export async function fetchHistory({ knownIds = new Set(), onProgress } = {}) {
-  let start = 0;
+  let start = 0; // 常に count の倍数(ページ境界)に保つ。そうでないと 400 になる
+  let countIdx = 0;
+  let totalRows = 0;
   const transactions = [];
 
   // 安全のため最大ページ数に上限を設ける(無限ループ防止)
   const MAX_PAGES = 2000;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const count = start === 0 ? FIRST_PAGE_COUNT : NEXT_PAGE_COUNT;
-    const data = await fetchPage(start, count);
+    let count = PAGE_COUNTS[countIdx];
+    let data;
+    try {
+      data = await fetchPage(start, count);
+    } catch (e) {
+      // 拒否されたら小さい count に切り替えて同じ位置から再試行(start は両方の倍数なので有効)
+      if (e instanceof PagingRejectedError && countIdx < PAGE_COUNTS.length - 1) {
+        countIdx++;
+        page--;
+        continue;
+      }
+      throw e;
+    }
+    if (typeof data.cTotal === "number") totalRows = data.cTotal;
     const { transactions: txs, rowCount } = parsePage(data);
 
     // 既知の取引に到達したら、その行以降(=より古い)は保存済みなので打ち切る
@@ -172,16 +206,18 @@ export async function fetchHistory({ knownIds = new Set(), onProgress } = {}) {
       transactions.push(tx);
     }
 
-    // 実際に返ってきた件数で前進
-    start += rowCount;
+    // ページ境界(count の倍数)で前進
+    start += count;
 
-    if (typeof onProgress === "function") onProgress(start, 0);
+    if (typeof onProgress === "function") onProgress(Math.min(start, totalRows || start), totalRows);
 
     if (reachedKnown) break;
     if (rowCount <= 0) break;
-    if (!data.bMore) break;
+    if (rowCount < count) break; // 最終ページ
+    if (totalRows > 0 && start >= totalRows) break;
+    if (data.bMore === false) break; // 旧形式(rgEvents)の終端
     await delay(PAGE_DELAY_MS);
   }
 
-  return { transactions, totalRows: start };
+  return { transactions, totalRows: totalRows || start };
 }

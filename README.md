@@ -34,8 +34,8 @@ Steam のマーケット履歴から、取引のあった**全ゲームを自動
 ## 仕組み
 
 - ポップアップから `https://steamcommunity.com/market/actions?q=QueryMyHistory&qp=[start,count]` を認証クッキー付き (`credentials: 'include'`) で取得（`host_permissions` で許可）。旧 `market/myhistory/render/` は Steam 側で廃止（404）された
-- ページングは先頭が `[0,50]`、以降は `[50,25]`, `[75,25]`, … （ページ間 1 秒ディレイ、`bMore` が false になるまで）。これ以外の組み合わせ（`[0,25]` や `[50,100]` 等）は HTTP 400 になる
-- 応答の `rgEvents` の `description.appid` を使い、appid を持つイベントを**ゲームを問わず**すべて集計対象にする
+- ページングは `count=100`、`start` は 100 の倍数（`[0,100]`, `[100,100]`, …、ページ間 1 秒ディレイ、総件数 `cTotal` に達するまで）。`count` は 50 か 100 のみ、`start` は `count` の倍数のみ有効で、それ以外（`[0,25]` や `[50,100]` 等）は HTTP 400 になる。400 が返ったら `count=50` に自動で切り替える。この仕様は Steam 側で変わりうる（2026-12-04 時点では応答が `rgEvents`/`bMore` で `[0,50]` の次が `[50,25]` だったが、12-06 には `rgItems`/`cTotal` へ変わっていた。コードは両形式に対応）
+- 応答のイベント配列（`rgItems`。旧形式は `rgEvents`）の `description.appid` を使い、appid を持つイベントを**ゲームを問わず**すべて集計対象にする
 - `event_type` が `4` なら購入（金額＝`paid_amount + paid_fee + added_tax`）、`3` なら売却（金額＝`received_amount`）。いずれも最小通貨単位なので 1/100 して扱う。それ以外（出品・取消など）は除外
 - 取得した取引は appid ごとにグループ化して集計し、取引件数の多い順にセレクトボックスへ表示。選択中の1ゲーム分のみ詳細(収支/内訳)を表示する
 - 選択中の appid は `chrome.storage.local` に保存し、次回起動時も同じゲームを自動選択（保存されたゲームが今回の履歴に存在しない場合は先頭のゲームにフォールバック）
