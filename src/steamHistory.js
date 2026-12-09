@@ -104,6 +104,14 @@ async function fetchPage(start, count) {
 
     const data = json && json.data;
     const er = data && data.eResult != null ? `, eResult ${data.eResult}` : "";
+    // 401 / eResult 21(NotLoggedOn): Steam がこのリクエストのログイン状態を認識していない。
+    // ブラウザ側のセッション(Cookie)が失効・未更新のことが多く、steamcommunity.com を開き直すと解消する
+    if (res.status === 401 || (data && data.eResult === 21)) {
+      throw new NotLoggedInError(
+        `Steam のログイン状態を確認できませんでした (HTTP ${res.status}${er})。` +
+          "steamcommunity.com の履歴ページを一度開き(ログインし直し)、ポップアップの「更新」を押してください。"
+      );
+    }
     if (res.status === 400) {
       throw new PagingRejectedError(`履歴の取得に失敗しました (HTTP 400${er}, start=${start}, count=${count})。`);
     }
